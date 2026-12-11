@@ -1,0 +1,142 @@
+.ta-card {
+  position: fixed;
+  right: clamp(1rem, 3vw, 2rem);
+  bottom: clamp(4.25rem, 8vh, 5.25rem);
+  z-index: 30;
+  width: min(390px, calc(100vw - 2rem));
+  padding: 1.15rem 1.25rem 1.1rem;
+  border-radius: 12px;
+  background: rgba(246, 244, 239, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(28, 27, 25, 0.16);
+  box-shadow: 0 18px 44px rgba(20, 19, 17, 0.16);
+  color: #1c1b19;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  opacity: 0;
+  transform: translateY(14px) scale(0.98);
+  pointer-events: none;
+  transition: opacity 220ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ta-card[data-open='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.ta-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.45rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b6861;
+}
+
+.ta-card-cat {
+  color: #c84b28;
+}
+
+.ta-card-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #161513;
+}
+
+.ta-card-body {
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  line-height: 1.58;
+  color: #2f2d2a;
+}
+
+.ta-card-hint {
+  margin: 0 0 0.95rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 7px;
+  background: rgba(28, 27, 25, 0.05);
+  border: 1px solid rgba(28, 27, 25, 0.08);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #4f4c46;
+}
+
+.ta-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(28, 27, 25, 0.12);
+}
+
+.ta-card-step {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.ta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.35rem 0.7rem;
+  border-radius: 7px;
+  border: 1px solid rgba(28, 27, 25, 0.2);
+  background: #ffffff;
+  color: #1c1b19;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.ta-btn:hover {
+  background: #1c1b19;
+  border-color: #1c1b19;
+  color: #f6f4ef;
+}
+
+.ta-btn:focus-visible {
+  outline: 2px solid #c84b28;
+  outline-offset: 2px;
+}
+
+.ta-btn-close {
+  background: #1c1b19;
+  border-color: #1c1b19;
+  color: #f6f4ef;
+}
+
+.ta-btn-close:hover {
+  background: #c84b28;
+  border-color: #c84b28;
+  color: #ffffff;
+}
+
+@media (max-width: 640px) {
+  .ta-card {
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+    bottom: 4.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ta-card {
+    transition: none;
+  }
+}
