@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { ROOT } from './build-site.ts'
 
 /** playwright-core is not a dependency of this repo; it is borrowed from an existing install. */
-const PLAYWRIGHT_FROM = process.env.PLAYWRIGHT_CORE_FROM ?? 'E:/Projects/animation/package.json'
+const PLAYWRIGHT_FROM = process.env.PLAYWRIGHT_CORE_FROM ?? 'E:/Projects/web/animation/package.json'
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
