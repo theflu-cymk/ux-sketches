@@ -46,6 +46,8 @@ export type Stage = {
   onResize(cb: (block: FloorBlock) => void): () => void
   /** Runs on Reset, in registration order. Returns an unsubscribe. */
   onReset(cb: () => void): () => void
+  /** Replaces the default `renderer.render(scene, camera)` call (e.g. for post-processing). Pass null to restore. */
+  setRender(cb: (() => void) | null): void
   reset(): void
   /** The sketch has settled: thumbnail capture and browser checks wait for this. */
   ready(): void
@@ -189,6 +191,7 @@ export async function createStage(container: HTMLElement, options: StageOptions)
   const frameCbs = new Set<(dt: number, t: number) => void>()
   const resizeCbs = new Set<(block: FloorBlock) => void>()
   const resetCbs: Array<() => void> = []
+  let renderOverride: (() => void) | null = null
 
   const stage: Stage = {
     scene,
@@ -220,6 +223,9 @@ export async function createStage(container: HTMLElement, options: StageOptions)
         const i = resetCbs.indexOf(cb)
         if (i >= 0) resetCbs.splice(i, 1)
       }
+    },
+    setRender(cb) {
+      renderOverride = cb
     },
     reset() {
       for (const cb of [...resetCbs]) cb()
@@ -282,7 +288,8 @@ export async function createStage(container: HTMLElement, options: StageOptions)
     last = now
     elapsed += dt
     for (const cb of frameCbs) cb(dt, elapsed)
-    renderer.render(scene, camera)
+    if (renderOverride) renderOverride()
+    else renderer.render(scene, camera)
     requestAnimationFrame(loop)
   }
   document.addEventListener('visibilitychange', () => {

@@ -5,6 +5,8 @@ import '@ux-sketches/stage/stage.css'
 import meta from './sketch.json' with { type: 'json' }
 import { LEVELS, flexLayout, hitAt, springOut, type FlexItem } from './journey.ts'
 import beatMap from './hits.json' with { type: 'json' }
+import { EMPTY_BANDS, computePostParams, createAudioMeter, createPostState, type PostParams } from './audio-reactive.ts'
+import { createPostFX } from './postfx.ts'
 
 const stage = await createStage(document.getElementById('stage')!, { meta: meta as SketchMeta, sound: true })
 
@@ -18,6 +20,15 @@ if (stage) {
   const audio = new Audio('pressure-redux.mp3')
   audio.loop = true
   audio.preload = 'none'
+  const audioMeter = createAudioMeter(audio)
+  const postState = createPostState()
+  const postfx = createPostFX(stage.renderer, scene, camera)
+  let latestPost: PostParams = computePostParams(EMPTY_BANDS, 0, postState, 0, {
+    reducedMotion: stage.reducedMotion,
+    audioActive: false,
+  })
+  let latestElapsed = 0
+  stage.setRender(() => postfx.render(latestPost, latestElapsed))
   /** The current level always fills about this much of the stage, in metres. */
   const FIT = { w: 1.7, h: 0.78 }
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -63,6 +74,8 @@ if (stage) {
   const foam = mat('#ffb27a', { rough: 0.95 })
   const shell = new MeshBasicMaterial({ color: '#5ea7ff', transparent: true, opacity: 0.18, depthWrite: false })
   const accent = mat(`#${PALETTE.accent.getHexString()}`, { rough: 0.4 })
+  accent.emissive.copy(PALETTE.accent)
+  accent.emissiveIntensity = 0
 
   // ---- Levels. Each level adds its own parts in a group that pivots on the previous level's centre, so it
   // can spring out from there; bounds are (x0, x1, y0, y1) in the final frame.
@@ -244,6 +257,8 @@ if (stage) {
   let clock = 0
   const extra = document.createElement('div')
   extra.className = 'uxs-extra'
+  extra.style.flexWrap = 'wrap'
+  extra.style.maxWidth = 'calc(100vw - 24px)'
   const playBtn = document.createElement('button')
   playBtn.type = 'button'
   playBtn.className = 'uxs-button'
@@ -265,7 +280,31 @@ if (stage) {
     clock = 0
     audio.currentTime = 0
   })
-  extra.append(playBtn, restartBtn, readout)
+  const fxMeter = document.createElement('span')
+  fxMeter.className = 'uxs-button'
+  fxMeter.style.display = 'flex'
+  fxMeter.style.alignItems = 'center'
+  fxMeter.style.gap = '8px'
+  fxMeter.style.cursor = 'default'
+  fxMeter.setAttribute('aria-hidden', 'true')
+  const fxLabel = document.createElement('span')
+  fxLabel.textContent = 'FX'
+  const fxTrack = document.createElement('span')
+  fxTrack.style.width = '48px'
+  fxTrack.style.height = '6px'
+  fxTrack.style.borderRadius = '3px'
+  fxTrack.style.background = '#ffffff22'
+  fxTrack.style.overflow = 'hidden'
+  fxTrack.style.display = 'inline-block'
+  const fxFill = document.createElement('span')
+  fxFill.style.display = 'block'
+  fxFill.style.height = '100%'
+  fxFill.style.width = '0%'
+  fxFill.style.background = `#${PALETTE.accent.getHexString()}`
+  fxFill.style.transition = 'opacity 180ms ease'
+  fxTrack.append(fxFill)
+  fxMeter.append(fxLabel, fxTrack)
+  extra.append(playBtn, restartBtn, readout, fxMeter)
   if (!stage.thumbnail) stage.container.append(extra)
 
   // ---- Orbit and zoom on top of the stage's framing: drag to orbit, wheel or pinch to zoom.
@@ -327,10 +366,12 @@ if (stage) {
   let shownLevel = -1
   const anim = { bW: basis[1].basis, cW: basis[2].basis, cY0: itemsY[0] as number, right: basisRight, top: containerTop, line2: itemsY[1] + GAP }
 
-  stage.onFrame((dt) => {
+  stage.onFrame((dt, elapsed) => {
+    latestElapsed = elapsed
     // The clock: the track's own position while it plays, otherwise our own, on the same timeline.
     const wantAudio = sound.enabled && playing
     if (wantAudio && audio.paused) {
+      audioMeter.connect()
       audio.currentTime = clock % DURATION
       void audio.play().catch(() => {})
     } else if (!wantAudio && !audio.paused) audio.pause()
@@ -342,6 +383,18 @@ if (stage) {
     const cur = b.level
     const next = (cur + 1) % COUNT
     const tr = reduced || next === 0 ? 0 : b.transition
+
+    // Live audio-reactive post-processing intensity (falls back to a subtle beat breath when muted).
+    const liveBands = audioMeter.sample()
+    const beatPulse = !reduced && tr === 0 ? Math.exp(-b.phase * 7) : 0
+    latestPost = computePostParams(liveBands ?? EMPTY_BANDS, beatPulse, postState, dt, {
+      reducedMotion: reduced,
+      audioActive: liveBands !== null,
+    })
+    accent.emissiveIntensity = latestPost.intensity * 1.15
+    shell.opacity = 0.18 + latestPost.intensity * 0.14
+    fxFill.style.width = `${Math.round(latestPost.intensity * 100)}%`
+    fxFill.style.opacity = liveBands !== null ? '1' : '0.4'
 
     // Which parts show, the level springing out, and the pulse.
     levels.forEach((lv, i) => {
