@@ -1,4 +1,4 @@
-import { BoxGeometry, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3, type Material } from 'three'
+import { BoxGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Raycaster, RingGeometry, Shape, Vector2, Vector3, type Material } from 'three'
 import { Text } from 'troika-three-text'
 import { CAP_HEIGHT, FONTS, PALETTE, cameraFor, createStage, type SketchMeta } from '@ux-sketches/stage'
 import '@ux-sketches/stage/stage.css'
@@ -7,6 +7,7 @@ import { LEVELS, flexLayout, hitAt, springOut, type FlexItem } from './journey.t
 import beatMap from './hits.json' with { type: 'json' }
 import { EMPTY_BANDS, computePostParams, createAudioMeter, createPostState, type PostParams } from './audio-reactive.ts'
 import { createPostFX } from './postfx.ts'
+import { PERSON_HOME, createFirstPersonState, enterFirstPerson, exitFirstPerson, stepFirstPerson, turnFirstPerson, type MoveInput } from './first-person.ts'
 
 const stage = await createStage(document.getElementById('stage')!, { meta: meta as SketchMeta, sound: true })
 
@@ -239,6 +240,74 @@ if (stage) {
     }
   })
 
+  // ---- Architectural scale-figure silhouette near the base of the animation.
+  // Click it to step into First Person and walk around the installation.
+  const personGroup = new Group()
+  personGroup.position.set(PERSON_HOME.x, 0, PERSON_HOME.z)
+
+  const bodyShape = new Shape()
+  // Clean architectural maquette silhouette (~0.19 m tall, feet resting at y = 0).
+  bodyShape.moveTo(-0.022, 0)
+  bodyShape.lineTo(-0.008, 0)
+  bodyShape.lineTo(-0.004, 0.068)
+  bodyShape.lineTo(0.004, 0.068)
+  bodyShape.lineTo(0.009, 0)
+  bodyShape.lineTo(0.023, 0)
+  bodyShape.lineTo(0.018, 0.088)
+  bodyShape.lineTo(0.028, 0.094)
+  bodyShape.lineTo(0.026, 0.144)
+  bodyShape.quadraticCurveTo(0.022, 0.156, 0.008, 0.158)
+  bodyShape.lineTo(0.006, 0.164)
+  bodyShape.lineTo(-0.006, 0.164)
+  bodyShape.lineTo(-0.008, 0.158)
+  bodyShape.quadraticCurveTo(-0.022, 0.156, -0.026, 0.144)
+  bodyShape.lineTo(-0.028, 0.094)
+  bodyShape.lineTo(-0.018, 0.088)
+  bodyShape.closePath()
+
+  const personMat = new MeshStandardMaterial({ color: '#1d1c1a', roughness: 0.7, emissive: PALETTE.accent, emissiveIntensity: 0 })
+  const bodyGeo = new ExtrudeGeometry(bodyShape, { depth: 0.008, bevelEnabled: false })
+  bodyGeo.translate(0, 0, -0.004)
+  const personBody = shadow(new Mesh(bodyGeo, personMat))
+
+  const headShape = new Shape()
+  headShape.absarc(0, 0.178, 0.014, 0, Math.PI * 2, false)
+  const headGeo = new ExtrudeGeometry(headShape, { depth: 0.008, bevelEnabled: false })
+  headGeo.translate(0, 0, -0.004)
+  const personHead = shadow(new Mesh(headGeo, personMat))
+
+  const personRingMat = new MeshBasicMaterial({ color: PALETTE.accent, transparent: true, opacity: 0.5, depthWrite: false })
+  const personRing = new Mesh(new RingGeometry(0.044, 0.056, 32), personRingMat)
+  personRing.rotation.x = -Math.PI / 2
+  personRing.position.y = 0.002
+
+  // Forgiving invisible cylinder for effortless clicking / tapping.
+  const personHit = new Mesh(
+    new CylinderGeometry(0.085, 0.085, 0.24, 12),
+    new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+  )
+  personHit.position.y = 0.12
+
+  const personFigure = new Group()
+  personFigure.add(personBody, personHead)
+  personGroup.add(personFigure, personRing, personHit)
+  scene.add(personGroup)
+
+  const fp = createFirstPersonState()
+  const moveInput: MoveInput = { forward: false, backward: false, left: false, right: false, sprint: false }
+  const raycaster = new Raycaster()
+  const ndc = new Vector2()
+  let hoveringPerson = false
+
+  const hitPerson = (clientX: number, clientY: number) => {
+    if (fp.active || stage.thumbnail) return false
+    const rect = stage.canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return false
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    raycaster.setFromCamera(ndc, camera)
+    return raycaster.intersectObject(personHit, false).length > 0
+  }
+
   // ---- The level label floats above the composition; the status line speaks it.
   const title = label('', 0.06, '#1d1c1a', 0, 0, 0)
   const subtitle = label('', 0.026, '#4a4844', 0, 0, 0)
@@ -304,39 +373,85 @@ if (stage) {
   fxFill.style.transition = 'opacity 180ms ease'
   fxTrack.append(fxFill)
   fxMeter.append(fxLabel, fxTrack)
-  extra.append(playBtn, restartBtn, readout, fxMeter)
+
+  const exitWalkBtn = document.createElement('button')
+  exitWalkBtn.type = 'button'
+  exitWalkBtn.className = 'uxs-button'
+  exitWalkBtn.textContent = 'Exit Walk'
+  exitWalkBtn.hidden = true
+
+  const walkHint = document.createElement('span')
+  walkHint.className = 'uxs-button'
+  walkHint.style.display = 'none'
+  walkHint.style.alignItems = 'center'
+  walkHint.style.cursor = 'default'
+  walkHint.textContent = 'WASD · Drag to look · Esc'
+  walkHint.setAttribute('aria-hidden', 'true')
+
+  const syncWalkUi = () => {
+    exitWalkBtn.hidden = !fp.active
+    walkHint.style.display = fp.active ? 'flex' : 'none'
+  }
+  exitWalkBtn.addEventListener('click', () => {
+    exitFirstPerson(fp)
+    syncWalkUi()
+    status.textContent = 'Returned to orbit view.'
+  })
+
+  extra.append(playBtn, restartBtn, readout, fxMeter, exitWalkBtn, walkHint)
   if (!stage.thumbnail) stage.container.append(extra)
 
-  // ---- Orbit and zoom on top of the stage's framing: drag to orbit, wheel or pinch to zoom.
+  // ---- Orbit and zoom on top of the stage's framing, or drag-to-look in First Person.
   let az = 0
   let el = 0
   let zoom = 1
-  const pointers = new Map<number, { x: number; y: number }>()
+  const pointers = new Map<number, { x: number; y: number; downX: number; downY: number; moved: number }>()
   stage.canvas.style.cursor = 'grab'
   stage.canvas.addEventListener('pointerdown', (e) => {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, downX: e.clientX, downY: e.clientY, moved: 0 })
     stage.canvas.setPointerCapture(e.pointerId)
     stage.canvas.style.cursor = 'grabbing'
   })
   stage.canvas.addEventListener('pointermove', (e) => {
     const prev = pointers.get(e.pointerId)
-    if (!prev) return
+    if (!prev) {
+      hoveringPerson = hitPerson(e.clientX, e.clientY)
+      stage.canvas.style.cursor = hoveringPerson ? 'pointer' : 'grab'
+      return
+    }
     if (pointers.size >= 2) {
       const [a, b] = [...pointers.values()]
       const before = Math.hypot(a.x - b.x, a.y - b.y)
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      pointers.set(e.pointerId, { ...prev, x: e.clientX, y: e.clientY, moved: prev.moved + 10 })
       const [c, d] = [...pointers.values()]
       const after = Math.hypot(c.x - d.x, c.y - d.y)
-      if (before > 0 && after > 0) zoom = Math.max(0.4, Math.min(2.5, zoom * (before / after)))
+      if (!fp.active && before > 0 && after > 0) zoom = Math.max(0.4, Math.min(2.5, zoom * (before / after)))
       return
     }
-    az -= (e.clientX - prev.x) * 0.0045
-    el = Math.max(-0.35, Math.min(0.9, el + (e.clientY - prev.y) * 0.004))
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const dx = e.clientX - prev.x
+    const dy = e.clientY - prev.y
+    const moved = prev.moved + Math.hypot(dx, dy)
+    if (fp.active) {
+      turnFirstPerson(fp, dx, dy)
+    } else {
+      az -= dx * 0.0045
+      el = Math.max(-0.35, Math.min(0.9, el + dy * 0.004))
+    }
+    pointers.set(e.pointerId, { ...prev, x: e.clientX, y: e.clientY, moved })
   })
   const release = (e: PointerEvent) => {
+    const prev = pointers.get(e.pointerId)
     pointers.delete(e.pointerId)
-    if (!pointers.size) stage.canvas.style.cursor = 'grab'
+    if (prev && prev.moved < 6 && !fp.active && hitPerson(e.clientX, e.clientY)) {
+      enterFirstPerson(fp)
+      hoveringPerson = false
+      syncWalkUi()
+      status.textContent = 'First-person walk mode. Use W A S D or arrow keys to move, drag to look, Escape to exit.'
+    }
+    if (!pointers.size) {
+      hoveringPerson = hitPerson(e.clientX, e.clientY)
+      stage.canvas.style.cursor = hoveringPerson ? 'pointer' : 'grab'
+    }
   }
   stage.canvas.addEventListener('pointerup', release)
   stage.canvas.addEventListener('pointercancel', release)
@@ -344,25 +459,63 @@ if (stage) {
     'wheel',
     (e) => {
       e.preventDefault()
-      zoom = Math.max(0.4, Math.min(2.5, zoom * Math.exp(e.deltaY * 0.001)))
+      if (fp.active) {
+        const step = -e.deltaY * 0.0008
+        fp.x = Math.max(-2.4, Math.min(2.4, fp.x - Math.sin(fp.yaw) * step))
+        fp.z = Math.max(-1.8, Math.min(2.2, fp.z - Math.cos(fp.yaw) * step))
+      } else {
+        zoom = Math.max(0.4, Math.min(2.5, zoom * Math.exp(e.deltaY * 0.001)))
+      }
     },
     { passive: false },
   )
+  const setMoveKey = (key: string, down: boolean) => {
+    const k = key.toLowerCase()
+    if (k === 'w' || key === 'ArrowUp') moveInput.forward = down
+    else if (k === 's' || key === 'ArrowDown') moveInput.backward = down
+    else if (k === 'a' || key === 'ArrowLeft') moveInput.left = down
+    else if (k === 'd' || key === 'ArrowRight') moveInput.right = down
+    else if (key === 'Shift') moveInput.sprint = down
+    else return false
+    return true
+  }
   document.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return
+    if (e.key === 'Escape' && fp.active) {
+      e.preventDefault()
+      exitFirstPerson(fp)
+      syncWalkUi()
+      status.textContent = 'Returned to orbit view.'
+      return
+    }
+    if (fp.active && setMoveKey(e.key, true)) {
+      e.preventDefault()
+      return
+    }
     if (e.key === ' ') {
       e.preventDefault()
       playing = !playing
       syncPlay()
     }
   })
+  document.addEventListener('keyup', (e) => {
+    setMoveKey(e.key, false)
+  })
+  window.addEventListener('blur', () => {
+    moveInput.forward = moveInput.backward = moveInput.left = moveInput.right = moveInput.sprint = false
+  })
 
   // ---- Every frame.
   const scaleFor = (b: Bounds) => Math.min(FIT.w / (b[1] - b[0]), FIT.h / (b[3] - b[2]))
   const UP = new Vector3(0, 1, 0)
   const camTarget = new Vector3()
+  const orbitPos = new Vector3()
+  const fpPos = new Vector3()
+  const fpTarget = new Vector3()
+  const lookTarget = new Vector3()
   const offset = new Vector3()
   const side = new Vector3()
+  let hoverScale = 1
   let shownLevel = -1
   const anim = { bW: basis[1].basis, cW: basis[2].basis, cY0: itemsY[0] as number, right: basisRight, top: containerTop, line2: itemsY[1] + GAP }
 
@@ -455,14 +608,42 @@ if (stage) {
     subtitle.position.set(0, h * s + 0.13, 0.1)
     title.position.set(0, h * s + 0.22, 0.1)
 
-    // Camera: the stage's framing, orbited and zoomed around its target.
+    // Camera: the stage's framing, smoothly blended with First Person when the visitor clicks the silhouette.
     const base = cameraFor(camera.aspect)
     camTarget.set(base.target[0], Math.max(base.target[1], 0.42), base.target[2])
     offset.set(...base.position).sub(camTarget).applyAxisAngle(UP, az)
     side.crossVectors(offset, UP).normalize()
     offset.applyAxisAngle(side, el).multiplyScalar(zoom)
-    camera.position.copy(camTarget).add(offset)
-    camera.lookAt(camTarget)
+    orbitPos.copy(camTarget).add(offset)
+
+    const fpPose = stepFirstPerson(fp, moveInput, dt, reduced)
+    const fpEase = ease(fp.blend)
+    fpPos.set(fp.x, fpPose.eyeY, fp.z)
+    fpTarget.set(fp.x + fpPose.dirX, fpPose.eyeY + fpPose.dirY, fp.z + fpPose.dirZ)
+
+    camera.position.lerpVectors(orbitPos, fpPos, fpEase)
+    lookTarget.lerpVectors(camTarget, fpTarget, fpEase)
+    camera.lookAt(lookTarget)
+
+    const targetFov = lerp(base.fov, 56, fpEase)
+    if (Math.abs(camera.fov - targetFov) > 0.02) {
+      camera.fov = targetFov
+      camera.updateProjectionMatrix()
+    }
+
+    // Silhouette feedback: hides once you're inside first-person view, faces viewer around Y so it always reads clearly.
+    personGroup.visible = fp.blend < 0.65
+    if (personGroup.visible) {
+      personFigure.rotation.y = Math.atan2(camera.position.x - personGroup.position.x, camera.position.z - personGroup.position.z)
+      const targetHover = hoveringPerson && !reduced ? 1.1 : 1
+      hoverScale = lerp(hoverScale, targetHover, Math.min(1, dt * 12))
+      personFigure.scale.setScalar(hoverScale)
+      personMat.emissiveIntensity = hoveringPerson ? 0.45 : latestPost.intensity * 0.25
+      const ringPulse = reduced ? 0 : 0.14 * Math.sin(elapsed * 3.2)
+      personRingMat.opacity = hoveringPerson ? 0.95 : 0.42 + ringPulse + latestPost.intensity * 0.28
+      personRing.scale.setScalar(hoveringPerson ? 1.22 : 1 + latestPost.intensity * 0.14)
+    }
+
     // The level title always faces the viewer, from any angle.
     title.quaternion.copy(camera.quaternion)
     subtitle.quaternion.copy(camera.quaternion)
@@ -473,6 +654,8 @@ if (stage) {
     audio.currentTime = 0
     az = el = 0
     zoom = 1
+    exitFirstPerson(fp)
+    syncWalkUi()
     playing = true
     syncPlay()
   })
