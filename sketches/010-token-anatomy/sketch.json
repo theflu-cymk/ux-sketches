@@ -1,0 +1,20 @@
+{
+  "number": 10,
+  "slug": "010-token-anatomy",
+  "title": "TOKEN ANATOMY",
+  "date": "2026-12-14",
+  "component": "Design tokens",
+  "question": "What is a design token made of?",
+  "note": "A four-tier design token architecture pulsing to a 118 BPM groove. Every beat fires a resolution pulse up from raw primitives, through alias conduits and semantic roles, into component tokens and a live UI card. Hover or click any part to lift it out, zoom in, and inspect its role; switch Light, Dark, and High-Contrast modes to watch the same primitives re-resolve across the entire stack.",
+  "tools": [
+    "Three.js",
+    "troika-three-text",
+    "Web Audio"
+  ],
+  "floorText": "print",
+  "categories": [
+    "3D",
+    "MOTION",
+    "INTERACTION"
+  ]
+}
